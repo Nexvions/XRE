@@ -9,7 +9,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "xre"))
 
 import downloader
 
-
 class FakeProcess:
     def __init__(self, output, return_code=0):
         self.stdout = io.StringIO(output)
