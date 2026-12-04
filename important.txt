@@ -1,0 +1,30 @@
+---------------------------------------------to  run ---------------------------------------------
+
+
+to run go to XRE\src\xre and run main.py
+or for gui run XRE\src\xre  gui.py
+pleas when you  extract do not create a folder choose  extract here
+and run it nativ in python without vscode
+
+---------------------------------------------to  run ---------------------------------------------
+
+
+
+
+---------------------------------------------important---------------------------------------------
+you need to install git link:
+for windows:https://git-scm.com/install/windows
+for macos:https://git-scm.com/install/mac
+for linux:https://git-scm.com/install/linux
+---------------------------------------------important---------------------------------------------
+
+
+
+---------------------------------------------support---------------------------------------------
+
+thank you for support on github Nexvions
+
+---------------------------------------------support---------------------------------------------
+
+
+
