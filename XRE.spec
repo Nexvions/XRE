@@ -2,8 +2,8 @@
 
 
 a = Analysis(
-    ['src/xre/gui.py'],
-    pathex=['src'],
+    ['D:/XRE/src/xre/gui.py'],
+    pathex=['D:/XRE/src'],
     binaries=[],
     datas=[],
     hiddenimports=[],
