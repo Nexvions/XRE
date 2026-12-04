@@ -1,0 +1,2 @@
+[functions.log-activity]
+verify_jwt = false
