@@ -3,7 +3,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from input.url_validator import check_github_link
+from xre.input.url_validator import check_github_link
 
 
 def check_git(logger=print):
