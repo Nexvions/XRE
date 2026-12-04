@@ -2,11 +2,11 @@
 """Supabase database connection and repository management for XRE."""
 
 from supabase import Client, create_client
-
+import os
 
 # Supabase configuration
-SUPABASE_URL = "https://csvzoiyehivgtspdotuv.supabase.co"
-SUPABASE_KEY = "sb_publishable_eDWkjW9Njj6PjXdWbTtypQ_AbsalgQ3"
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
 
 def get_supabase_client() -> Client:
