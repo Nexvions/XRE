@@ -1,453 +1,283 @@
-
 """Tkinter interface for the XRE GitHub repository downloader."""
 
 import queue
+import shutil
 import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from downloader import check_git, download_repository
-from input.url_validator import check_github_link
-from repository.github_client import get_repository_info
+from xre.auth import XREAuth
+from xre.supabase_client import save_repository
+from xre.downloader import download_repository
+from xre.input.url_validator import check_github_link
+from xre.repository.github_client import get_repository_info
 
 
-class XREWindow:
-    def __init__(self, root):
+class LoginWindow:
+    def __init__(self, root, auth, on_success):
         self.root = root
-        self.events = queue.Queue()
-        self.is_busy = False
+        self.auth = auth
+        self.on_success = on_success
+        self.window = tk.Toplevel(root)
+        self.window.title("XRE - Account")
+        self.window.geometry("390x310")
+        self.window.resizable(False, False)
+        self.window.protocol("WM_DELETE_WINDOW", self._close)
 
-        self.root.title("XRE GitHub Downloader")
-        self.root.minsize(620, 460)
-        self.root.columnconfigure(0, weight=1)
-        self.root.rowconfigure(1, weight=1)
-        self.root.protocol("WM_DELETE_WINDOW", self._close_window)
+        frame = ttk.Frame(self.window, padding=22)
+        frame.pack(fill="both", expand=True)
 
-        panel = ttk.Frame(root, padding=16)
-        panel.grid(row=0, column=0, sticky="nsew")
-        panel.columnconfigure(1, weight=1)
+        ttk.Label(frame, text="XRE ACCOUNT", font=("Segoe UI", 17, "bold")).pack(pady=(0, 18))
+        ttk.Label(frame, text="Email").pack(anchor="w")
+        self.email_entry = ttk.Entry(frame, width=42)
+        self.email_entry.pack(fill="x", pady=(4, 12))
+        ttk.Label(frame, text="Password").pack(anchor="w")
+        self.password_entry = ttk.Entry(frame, show="*", width=42)
+        self.password_entry.pack(fill="x", pady=(4, 16))
 
-        ttk.Label(
-            panel,
-            text="GitHub repository URL"
-        ).grid(
-            row=0, column=0, sticky="w",
-            padx=(0, 12), pady=(0, 8)
-        )
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text="Login", command=self.login).pack(side="left", expand=True, fill="x", padx=(0, 5))
+        ttk.Button(buttons, text="Sign Up", command=self.sign_up).pack(side="left", expand=True, fill="x", padx=(5, 0))
+        self.status = ttk.Label(frame, text="Log in or create an account.", foreground="gray")
+        self.status.pack(pady=14)
 
-        self.url_var = tk.StringVar()
-        self.url_entry = ttk.Entry(
-            panel,
-            textvariable=self.url_var
-        )
-        self.url_entry.grid(
-            row=0, column=1, columnspan=2,
-            sticky="ew", pady=(0, 8)
-        )
+        self.window.transient(root)
+        self.window.grab_set()
 
-        ttk.Label(
-            panel,
-            text="Download folder"
-        ).grid(
-            row=1, column=0, sticky="w",
-            padx=(0, 12), pady=(0, 8)
-        )
+    def _credentials(self):
+        email = self.email_entry.get().strip()
+        password = self.password_entry.get()
+        if not email or not password:
+            messagebox.showwarning("Missing information", "Enter your email and password.", parent=self.window)
+            return None
+        if len(password) < 6:
+            messagebox.showwarning("Password", "Password must contain at least 6 characters.", parent=self.window)
+            return None
+        return email, password
 
-        self.destination_var = tk.StringVar(
-            value=str(Path.home() / "Downloads")
-        )
-
-        self.destination_entry = ttk.Entry(
-            panel,
-            textvariable=self.destination_var
-        )
-        self.destination_entry.grid(
-            row=1, column=1, sticky="ew",
-            pady=(0, 8)
-        )
-
-        self.browse_button = ttk.Button(
-            panel,
-            text="Browse…",
-            command=self._browse_for_folder
-        )
-        self.browse_button.grid(
-            row=1, column=2,
-            padx=(8, 0), pady=(0, 8)
-        )
-
-        self.download_button = ttk.Button(
-            panel,
-            text="Download",
-            command=self._start_download
-        )
-        self.download_button.grid(
-            row=2, column=1,
-            sticky="w", pady=(4, 12)
-        )
-
-        self.progress = ttk.Progressbar(
-            panel,
-            mode="indeterminate",
-            maximum=100,
-            length=300
-        )
-        self.progress.grid(
-            row=3, column=0,
-            columnspan=3, sticky="ew"
-        )
-
-        self.status_var = tk.StringVar(value="Ready.")
-
-        ttk.Label(
-            panel,
-            textvariable=self.status_var
-        ).grid(
-            row=4, column=0,
-            columnspan=3, sticky="w",
-            pady=(4, 12)
-        )
-
-        log_panel = ttk.Frame(
-            root,
-            padding=(16, 0, 16, 16)
-        )
-        log_panel.grid(
-            row=1, column=0, sticky="nsew"
-        )
-        log_panel.columnconfigure(0, weight=1)
-        log_panel.rowconfigure(1, weight=1)
-
-        ttk.Label(
-            log_panel,
-            text="Status and log"
-        ).grid(
-            row=0, column=0,
-            sticky="w", pady=(0, 6)
-        )
-
-        self.log_text = tk.Text(
-            log_panel,
-            height=12,
-            wrap="word",
-            state="disabled"
-        )
-        self.log_text.grid(
-            row=1, column=0, sticky="nsew"
-        )
-
-        scrollbar = ttk.Scrollbar(
-            log_panel,
-            orient="vertical",
-            command=self.log_text.yview
-        )
-        scrollbar.grid(
-            row=1, column=1, sticky="ns"
-        )
-
-        self.log_text.configure(
-            yscrollcommand=scrollbar.set
-        )
-
-        self._append_log(
-            "XRE is ready. Enter a GitHub repository URL to begin."
-        )
-
-        self.root.after(100, self._process_events)
-
-    def _browse_for_folder(self):
-        selected = filedialog.askdirectory(
-            title="Choose a download folder",
-            initialdir=(
-                self.destination_var.get()
-                or str(Path.home())
-            )
-        )
-
-        if selected:
-            self.destination_var.set(selected)
-
-    def _start_download(self):
-        if self.is_busy:
+    def login(self):
+        values = self._credentials()
+        if not values:
             return
-
-        url = self.url_var.get().strip()
-
-        is_valid, owner, repo = check_github_link(url)
-
-        if not is_valid:
-            self._append_log(
-                "Invalid GitHub URL. Enter an HTTPS repository URL."
-            )
-            self.status_var.set("Invalid repository URL.")
-
-            messagebox.showerror(
-                "Invalid URL",
-                "Please enter a valid GitHub repository URL.",
-                parent=self.root
-            )
-            return
-
-        location = self.destination_var.get().strip()
-
-        if not location:
-            self._append_log(
-                "Choose a folder for the downloaded repository."
-            )
-            self.status_var.set(
-                "Download folder is required."
-            )
-            return
-
-        self.is_busy = True
-
-        self.download_button.configure(state="disabled")
-        self.url_entry.configure(state="disabled")
-        self.destination_entry.configure(state="disabled")
-        self.browse_button.configure(state="disabled")
-
-        self.progress.configure(mode="indeterminate")
-        self.progress.start(12)
-
-        self.status_var.set(
-            "Checking repository and Git…"
-        )
-
-        self._append_log(
-            f"Valid GitHub repository: {owner}/{repo}"
-        )
-
-        worker = threading.Thread(
-            target=self._download_worker,
-            args=(url, owner, repo, location),
-            name="xre-download",
-            daemon=True
-        )
-
-        worker.start()
-
-    def _download_worker(self, url, owner, repo, location):
         try:
-            repository_info = get_repository_info(
-                owner,
-                repo,
-                logger=self._queue_log
-            )
+            self.auth.login(*values)
+            if not self.auth.is_authenticated():
+                raise RuntimeError("Login did not create an active session.")
+            self.window.destroy()
+            self.on_success()
+        except Exception as exc:
+            messagebox.showerror("Login failed", str(exc), parent=self.window)
 
-            if not repository_info:
-                self._queue_log(
-                    "Repository information could not be loaded; download stopped."
+    def sign_up(self):
+        values = self._credentials()
+        if not values:
+            return
+        try:
+            response = self.auth.sign_up(*values)
+            user = getattr(response, "user", None)
+            session = getattr(response, "session", None)
+            if session is not None and self.auth.is_authenticated():
+                self.window.destroy()
+                self.on_success()
+            elif user is not None:
+                messagebox.showinfo(
+                    "Account created",
+                    "Account created. If Email Confirmation is enabled in Supabase, confirm your email, then log in.",
+                    parent=self.window,
                 )
-
-                self.events.put((
-                    "finished",
-                    False,
-                    "Could not retrieve repository information."
-                ))
-                return
-
-            self._queue_log("Repository information:")
-            self._queue_log(
-                f"Name: {repository_info['name']}"
-            )
-            self._queue_log(
-                f"Stars: {repository_info['stars']}"
-            )
-            self._queue_log(
-                f"Forks: {repository_info['forks']}"
-            )
-
-            git_path = check_git(
-                logger=self._queue_log
-            )
-
-            if git_path is None:
-                self.events.put((
-                    "finished",
-                    False,
-                    "Git is not available."
-                ))
-                return
-
-            self.events.put((
-                "status",
-                "Cloning repository…"
-            ))
-
-            destination = download_repository(
-                url,
-                git_path,
-                location=location,
-                logger=self._queue_log,
-                progress_callback=self._queue_progress
-            )
-
-            if destination is None:
-                self.events.put((
-                    "finished",
-                    False,
-                    "Download failed. See the log for details."
-                ))
             else:
-                self.events.put((
-                    "finished",
-                    True,
-                    str(destination)
-                ))
+                messagebox.showinfo("Account", "Supabase accepted the sign-up request. Try logging in.", parent=self.window)
+        except Exception as exc:
+            messagebox.showerror("Sign up failed", str(exc), parent=self.window)
 
-        except Exception as error:
-            self._queue_log(
-                f"Unexpected error: {error}"
-            )
-
-            self.events.put((
-                "finished",
-                False,
-                "An unexpected error occurred."
-            ))
-
-    def _queue_log(self, message):
-        self.events.put(("log", str(message)))
-
-    def _queue_progress(self, phase, percent):
-        self.events.put((
-            "progress",
-            phase,
-            percent
-        ))
-
-    def _process_events(self):
-        try:
-            while True:
-                event = self.events.get_nowait()
-                event_type = event[0]
-
-                if event_type == "log":
-                    self._append_log(event[1])
-
-                elif event_type == "status":
-                    self.status_var.set(event[1])
-
-                elif event_type == "progress":
-                    self.progress.stop()
-
-                    self.progress.configure(
-                        mode="determinate",
-                        maximum=100
-                    )
-
-                    self.progress["value"] = event[2]
-
-                    self.status_var.set(
-                        f"Git: {event[1]} — {event[2]}%"
-                    )
-
-                elif event_type == "finished":
-                    self.progress.stop()
-
-                    self.progress.configure(
-                        mode="determinate"
-                    )
-                    self.progress["value"] = 0
-
-                    self.download_button.configure(
-                        state="normal"
-                    )
-                    self.url_entry.configure(
-                        state="normal"
-                    )
-                    self.destination_entry.configure(
-                        state="normal"
-                    )
-                    self.browse_button.configure(
-                        state="normal"
-                    )
-
-                    self.is_busy = False
-
-                    if event[1]:
-                        self.status_var.set(
-                            f"Download complete: {event[2]}"
-                        )
-
-                        self._append_log(
-                            f"Download completed: {event[2]}"
-                        )
-                    else:
-                        self.status_var.set(event[2])
-                        self._append_log(event[2])
-
-                    self._ask_for_another_download(
-                        event[1]
-                    )
-
-        except queue.Empty:
-            pass
-
-        self.root.after(
-            100,
-            self._process_events
-        )
-
-    def _ask_for_another_download(self, success):
-        if success:
-            answer = messagebox.askyesno(
-                "Download Finished",
-                "Repository downloaded successfully!\n\n"
-                "Do you want to download another repository?",
-                parent=self.root
-            )
-        else:
-            answer = messagebox.askyesno(
-                "Download Finished",
-                "The download did not complete successfully.\n\n"
-                "Do you want to try another repository?",
-                parent=self.root
-            )
-
-        if answer:
-            self.url_var.set("")
-            self.status_var.set(
-                "Ready. Enter a new GitHub repository URL."
-            )
-            self.url_entry.focus_set()
-
-            self._append_log(
-                "Ready for a new repository."
-            )
-        else:
-            self.status_var.set("Ready.")
-            self._append_log(
-                "Waiting for the next action."
-            )
-
-    def _append_log(self, message):
-        self.log_text.configure(state="normal")
-        self.log_text.insert(
-            "end",
-            message + "\n"
-        )
-        self.log_text.see("end")
-        self.log_text.configure(state="disabled")
-
-    def _close_window(self):
-        if self.is_busy:
-            messagebox.showinfo(
-                "Download in progress",
-                "Wait for the current repository download to finish before closing XRE.",
-                parent=self.root
-            )
-            return
-
+    def _close(self):
         self.root.destroy()
 
 
-def main():
+class XREWindow:
+    def __init__(self, root, auth):
+        self.root = root
+        self.auth = auth
+        self.root.title("XRE - GitHub Repository Downloader")
+        self.root.geometry("650x500")
+        self.root.minsize(560, 430)
+
+        self.messages = queue.Queue()
+        self.download_running = False
+        self.location = tk.StringVar(value=str(Path.home() / "Downloads"))
+
+        main = ttk.Frame(root, padding=20)
+        main.pack(fill="both", expand=True)
+
+        ttk.Label(main, text="XRE", font=("Segoe UI", 22, "bold")).pack(anchor="w")
+        ttk.Label(main, text="Download GitHub repositories and save them to your account.").pack(anchor="w", pady=(0, 18))
+
+        ttk.Label(main, text="GitHub Repository URL").pack(anchor="w")
+        self.url_entry = ttk.Entry(main)
+        self.url_entry.pack(fill="x", pady=(5, 12))
+
+        ttk.Label(main, text="Download folder").pack(anchor="w")
+        folder_row = ttk.Frame(main)
+        folder_row.pack(fill="x", pady=(5, 14))
+        self.folder_entry = ttk.Entry(folder_row, textvariable=self.location)
+        self.folder_entry.pack(side="left", fill="x", expand=True)
+        ttk.Button(folder_row, text="Browse", command=self.choose_folder).pack(side="left", padx=(8, 0))
+
+        self.download_button = ttk.Button(main, text="Download Repository", command=self.start_download)
+        self.download_button.pack(anchor="w")
+
+        self.progress = ttk.Progressbar(main, mode="indeterminate")
+        self.progress.pack(fill="x", pady=(14, 8))
+        self.status = ttk.Label(main, text="Ready.")
+        self.status.pack(anchor="w")
+
+        ttk.Label(main, text="Activity Log").pack(anchor="w", pady=(16, 5))
+        self.log = tk.Text(main, height=10, state="disabled", wrap="word")
+        self.log.pack(fill="both", expand=True)
+
+        bottom = ttk.Frame(main)
+        bottom.pack(fill="x", pady=(12, 0))
+        ttk.Button(bottom, text="Logout", command=self.logout).pack(side="right")
+
+        self.root.after(100, self.process_messages)
+
+    def choose_folder(self):
+        folder = filedialog.askdirectory(initialdir=self.location.get())
+        if folder:
+            self.location.set(folder)
+
+    def write_log(self, message):
+        self.log.configure(state="normal")
+        self.log.insert("end", str(message) + "\n")
+        self.log.see("end")
+        self.log.configure(state="disabled")
+
+    def start_download(self):
+        if self.download_running:
+            return
+        url = self.url_entry.get().strip()
+        location = self.location.get().strip()
+        if not url:
+            messagebox.showwarning("Missing URL", "Enter a GitHub repository URL.")
+            return
+        if not location or not Path(location).is_dir():
+            messagebox.showwarning("Folder", "Choose an existing download folder.")
+            return
+
+        valid, owner, repo = check_github_link(url)
+        if not valid:
+            messagebox.showerror("Invalid URL", "Enter a valid GitHub repository URL.")
+            return
+
+        git_path = shutil.which("git")
+        if not git_path:
+            messagebox.showerror("Git not found", "Install Git for Windows and make sure Git is added to PATH.")
+            return
+
+        self.download_running = True
+        self.download_button.configure(state="disabled")
+        self.progress.start(10)
+        self.status.configure(text="Downloading...")
+        self.write_log(f"Starting: {owner}/{repo}")
+
+        thread = threading.Thread(
+            target=self._download_worker,
+            args=(url, owner, repo, git_path, location),
+            daemon=True,
+        )
+        thread.start()
+
+    def _download_worker(self, url, owner, repo, git_path, location):
+        try:
+            info = get_repository_info(owner, repo)
+            if not info:
+                raise RuntimeError("Could not retrieve repository information from GitHub.")
+
+            result = download_repository(
+                url,
+                git_path,
+                location=location,
+                logger=lambda message: self.messages.put(("log", message)),
+                progress_callback=lambda *args: self.messages.put(("progress", args)),
+            )
+            if not result:
+                raise RuntimeError("Repository download failed.")
+
+            self.messages.put(("saved", (info, url, result)))
+        except Exception as exc:
+            self.messages.put(("error", str(exc)))
+
+    def process_messages(self):
+        try:
+            while True:
+                kind, payload = self.messages.get_nowait()
+                if kind == "log":
+                    self.write_log(payload)
+                elif kind == "progress":
+                    # The downloader may report progress in different formats.
+                    pass
+                elif kind == "saved":
+                    info, url, destination = payload
+                    name = info.get("name") or url.rstrip("/").split("/")[-1]
+                    stars = info.get("stars", 0)
+                    forks = info.get("forks", 0)
+                    try:
+                        save_repository(self.auth.client, name, url, stars, forks)
+                        self.write_log(f"Saved to Supabase: {name}")
+                        self.status.configure(text=f"Download complete: {destination}")
+                        messagebox.showinfo("Success", f"Repository downloaded and saved to Supabase.\n\n{destination}")
+                    except Exception as exc:
+                        self.status.configure(text="Downloaded, but database save failed.")
+                        self.write_log(f"Supabase save error: {exc}")
+                        messagebox.showwarning(
+                            "Database save failed",
+                            f"The repository was downloaded, but could not be saved to Supabase:\n{exc}",
+                        )
+                    self._finish_download()
+                elif kind == "error":
+                    self.write_log(f"ERROR: {payload}")
+                    self.status.configure(text="Operation failed.")
+                    messagebox.showerror("XRE error", payload)
+                    self._finish_download()
+        except queue.Empty:
+            pass
+        if self.root.winfo_exists():
+            self.root.after(100, self.process_messages)
+
+    def _finish_download(self):
+        self.download_running = False
+        self.progress.stop()
+        self.download_button.configure(state="normal")
+
+    def logout(self):
+        try:
+            self.auth.logout()
+        except Exception as exc:
+            messagebox.showerror("Logout error", str(exc))
+            return
+        self.root.destroy()
+        launch_app()
+
+
+def launch_app():
     root = tk.Tk()
-    XREWindow(root)
+    root.withdraw()
+    try:
+        auth = XREAuth()
+    except Exception as exc:
+        messagebox.showerror("Supabase configuration", str(exc))
+        root.destroy()
+        return
+
+    def open_main_window():
+        root.deiconify()
+        XREWindow(root, auth)
+
+    LoginWindow(root, auth, open_main_window)
     root.mainloop()
 
 
 if __name__ == "__main__":
-    main()
+    launch_app()
