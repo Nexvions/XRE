@@ -8,6 +8,7 @@ Mandatory consent for transparent usage logging through Supabase.
 import json
 import os
 import queue
+import sys
 import threading
 import tkinter as tk
 
@@ -15,17 +16,27 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-from urllib.parse import urlparse
 
-from downloader import check_git, download_repository
-from input.url_validator import check_github_link
+
+# =========================================================
+# PYTHON IMPORT PATH
+# =========================================================
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+SRC_DIR = PACKAGE_DIR.parent
+
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from xre.downloader import check_git, download_repository
+from xre.input.url_validator import check_github_link
 
 
 # =========================================================
 # PATHS AND CONFIGURATION
 # =========================================================
 
-ROOT_DIR = Path(__file__).resolve().parents[2]
+ROOT_DIR = PACKAGE_DIR.parents[1]
 ENV_FILE = ROOT_DIR / ".env"
 
 APP_NAME = "XRE"
@@ -115,8 +126,8 @@ def send_activity(event_type, repo_name="", repo_url="", details=None):
     """
     Send a usage event to the Supabase Edge Function.
 
-    The Edge Function is responsible for obtaining the
-    public IP address from the incoming request.
+    The Edge Function obtains the public IP address
+    from the incoming request.
     """
 
     if not SUPABASE_URL or not SUPABASE_KEY:
@@ -487,11 +498,21 @@ class XREWindow:
         if not is_valid:
             messagebox.showerror(
                 "Invalid URL",
-                "Please enter a valid GitHub repository URL."
+                "Please enter a valid GitHub repository URL.\n\n"
+                "Examples:\n"
+                "github.com/owner/repository\n"
+                "www.github.com/owner/repository\n"
+                "https://github.com/owner/repository"
             )
             return
 
+        # Normalize every accepted URL into one canonical format.
+        # This works with URLs with or without HTTPS and with www.
+        url = f"https://github.com/{owner}/{repo}"
+
         repo_name = repo
+
+        self.log(f"Validated repository: {url}")
 
         # Check that the selected folder exists.
         download_folder = Path(location)
@@ -715,7 +736,6 @@ class XREWindow:
         if not args:
             return
 
-        # The downloader may provide a message or progress values.
         first = args[0]
 
         if isinstance(first, str):
