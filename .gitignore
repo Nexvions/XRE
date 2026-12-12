@@ -1,15 +1,19 @@
+# Build artifacts
+.dist/
+dist/
+build/
+*.exe
+*.dll
+
+# Environment secrets
+.env
+.env.*
+
+# Supabase local metadata
+supabase/.temp/
+
+# Python
 __pycache__/
 *.py[cod]
-.env/
+.venv/
 venv/
-downloads/
-build/
-.env
-server_monitor.py
-.requiremets.txt
-.installer-msi
-installer-msi/
-.dist/
-.dist/
-.assests/
-assests/
