@@ -32,6 +32,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Files]
 ; Copy the complete PyInstaller application
 Source: "..\..\.dist\XRE\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\.env"; DestDir: "{app}"; Flags: ignoreversion onlyifdoesntexist
 
 ; Copy the custom application icon
 Source: "..\..\.assests\XRE.ico"; DestDir: "{app}"; Flags: ignoreversion
