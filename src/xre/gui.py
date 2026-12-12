@@ -1,5 +1,4 @@
-
-"""XRE - GitHub Repository Downloader GUI.
+"""XRE - GitHub Repository Downloader GUI (PySide6).
 
 No authentication.
 Mandatory consent for transparent usage logging through Supabase.
@@ -7,15 +6,32 @@ Mandatory consent for transparent usage logging through Supabase.
 
 import json
 import os
-import queue
 import sys
-import threading
-import tkinter as tk
-
+import uuid
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtGui import QFont, QIcon
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QSizePolicy,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 # =========================================================
@@ -40,7 +56,11 @@ ROOT_DIR = PACKAGE_DIR.parents[1]
 ENV_FILE = ROOT_DIR / ".env"
 
 APP_NAME = "XRE"
-WINDOW_SIZE = "720x610"
+WINDOW_WIDTH = 1350
+WINDOW_HEIGHT = 900
+
+# Use the project's existing icon when available.
+ICON_FILE = ROOT_DIR / "assests" / "XRE.ico"
 
 
 # =========================================================
@@ -49,7 +69,6 @@ WINDOW_SIZE = "720x610"
 
 def load_env_file():
     """Load environment variables from the project's .env file."""
-
     if not ENV_FILE.exists():
         return
 
@@ -62,7 +81,6 @@ def load_env_file():
                     continue
 
                 key, value = line.split("=", 1)
-
                 key = key.strip()
                 value = value.strip().strip('"').strip("'")
 
@@ -84,34 +102,19 @@ SUPABASE_KEY = os.getenv("SUPABASE_KEY", "")
 # =========================================================
 
 def get_installation_id():
-    """
-    Create a random persistent installation ID.
-
-    This is not a hardware fingerprint.
-    """
-
-    import uuid
-
+    """Create a random persistent installation ID, not a hardware fingerprint."""
     app_folder = Path.home() / ".xre"
     app_folder.mkdir(parents=True, exist_ok=True)
 
     id_file = app_folder / "installation_id"
 
     if id_file.exists():
-        installation_id = id_file.read_text(
-            encoding="utf-8"
-        ).strip()
-
+        installation_id = id_file.read_text(encoding="utf-8").strip()
         if installation_id:
             return installation_id
 
     installation_id = str(uuid.uuid4())
-
-    id_file.write_text(
-        installation_id,
-        encoding="utf-8"
-    )
-
+    id_file.write_text(installation_id, encoding="utf-8")
     return installation_id
 
 
@@ -123,13 +126,7 @@ INSTALLATION_ID = get_installation_id()
 # =========================================================
 
 def send_activity(event_type, repo_name="", repo_url="", details=None):
-    """
-    Send a usage event to the Supabase Edge Function.
-
-    The Edge Function obtains the public IP address
-    from the incoming request.
-    """
-
+    """Send a usage event to the Supabase Edge Function."""
     if not SUPABASE_URL or not SUPABASE_KEY:
         raise RuntimeError(
             "Supabase configuration is missing. "
@@ -171,11 +168,7 @@ def send_activity(event_type, repo_name="", repo_url="", details=None):
             return response_data
 
     except HTTPError as error:
-        error_body = error.read().decode(
-            "utf-8",
-            errors="replace"
-        )
-
+        error_body = error.read().decode("utf-8", errors="replace")
         raise RuntimeError(
             f"Supabase HTTP error {error.code}: {error_body}"
         ) from error
@@ -187,122 +180,557 @@ def send_activity(event_type, repo_name="", repo_url="", details=None):
 
 
 # =========================================================
+# DARK PURPLE THEME
+# =========================================================
+
+DARK_PURPLE_STYLESHEET = """
+QMainWindow {
+    background-color: #101016;
+}
+
+/* Do not paint every child widget with a solid background.
+   Panels and controls below define their own backgrounds. */
+QWidget {
+    background-color: transparent;
+    color: #F2F0F7;
+    font-family: "Segoe UI";
+    font-size: 10pt;
+}
+
+QLabel {
+    background-color: transparent;
+    border: none;
+}
+
+QFrame#Sidebar {
+    background-color: #15141D;
+    border: 1px solid #292536;
+    border-radius: 16px;
+}
+
+QFrame#Panel {
+    background-color: #191722;
+    border: 1px solid #2B2738;
+    border-radius: 16px;
+}
+
+QFrame#HeaderPanel {
+    background-color: #191722;
+    border: 1px solid #2B2738;
+    border-radius: 16px;
+}
+
+QLabel#Brand {
+    color: #FFFFFF;
+    font-size: 23pt;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+QLabel#BrandAccent {
+    color: #A987FF;
+    font-size: 9pt;
+    font-weight: 600;
+}
+
+QLabel#PageTitle {
+    color: #FFFFFF;
+    font-size: 21pt;
+    font-weight: 700;
+}
+
+QLabel#Subtitle {
+    color: #A6A1B3;
+    font-size: 9pt;
+}
+
+QLabel#SectionTitle {
+    color: #F1EFF7;
+    font-size: 11pt;
+    font-weight: 700;
+}
+
+QLabel#Muted {
+    color: #A6A1B3;
+}
+
+QLabel#Status {
+    color: #BDA5FF;
+    font-weight: 600;
+}
+
+QLineEdit {
+    background-color: #111019;
+    color: #F5F2FC;
+    border: 1px solid #393349;
+    border-radius: 9px;
+    padding: 12px 13px;
+    selection-background-color: #7046C8;
+}
+
+QLineEdit:focus {
+    border: 1px solid #956BFF;
+}
+
+QLineEdit:disabled {
+    color: #777181;
+    background-color: #17151F;
+}
+
+QPushButton {
+    background-color: #292536;
+    color: #F3F0FA;
+    border: 1px solid #393348;
+    border-radius: 9px;
+    padding: 10px 16px;
+    font-weight: 600;
+}
+
+QPushButton:hover {
+    background-color: #383149;
+    border-color: #7658B8;
+}
+
+QPushButton:pressed {
+    background-color: #211D2B;
+}
+
+QPushButton:disabled {
+    color: #777181;
+    background-color: #24212C;
+    border-color: #302B3A;
+}
+
+QPushButton#NavButton {
+    background-color: transparent;
+    color: #B9B3C6;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 11px 12px;
+    text-align: left;
+    font-weight: 600;
+}
+
+QPushButton#NavButton:hover {
+    background-color: #231E30;
+    color: #EAE4F7;
+}
+
+QPushButton#NavButton:checked {
+    background-color: #302443;
+    color: #D9C8FF;
+    border: 1px solid #58417E;
+    font-weight: 700;
+}
+
+QPushButton#PrimaryButton {
+    background-color: #7546D8;
+    color: white;
+    border: 1px solid #8D64F0;
+    padding: 13px 18px;
+    font-size: 10pt;
+    font-weight: 700;
+}
+
+QPushButton#PrimaryButton:hover {
+    background-color: #8659E8;
+    border-color: #A98BFF;
+}
+
+QPushButton#PrimaryButton:pressed {
+    background-color: #6036BE;
+}
+
+QCheckBox {
+    color: #D8D3E2;
+    spacing: 9px;
+}
+
+QCheckBox::indicator {
+    width: 17px;
+    height: 17px;
+    border-radius: 5px;
+    border: 1px solid #655A79;
+    background-color: #111019;
+}
+
+QCheckBox::indicator:checked {
+    background-color: #7546D8;
+    border: 1px solid #A98BFF;
+}
+
+QCheckBox:disabled {
+    color: #777181;
+}
+
+QProgressBar {
+    background-color: #100F16;
+    border: 1px solid #393349;
+    border-radius: 6px;
+    height: 12px;
+    text-align: center;
+}
+
+QProgressBar::chunk {
+    background-color: #8758E8;
+    border-radius: 5px;
+}
+
+QPlainTextEdit {
+    background-color: #111019;
+    color: #CFC8DD;
+    border: 1px solid #302B3B;
+    border-radius: 9px;
+    padding: 10px;
+    selection-background-color: #7046C8;
+}
+
+QScrollBar:vertical {
+    background: #15131D;
+    width: 9px;
+    margin: 3px;
+}
+
+QScrollBar::handle:vertical {
+    background: #51466A;
+    border-radius: 4px;
+    min-height: 25px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #8062B8;
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0;
+}
+"""
+
+
+# =========================================================
+# BACKGROUND DOWNLOAD WORKER
+# =========================================================
+
+class DownloadWorker(QThread):
+    """Run network and Git operations away from the GUI thread."""
+
+    log_message = Signal(str)
+    status_changed = Signal(str)
+    progress_changed = Signal(object)
+    completed = Signal(bool, object)
+
+    def __init__(self, url, location, owner, repo_name):
+        super().__init__()
+        self.url = url
+        self.location = location
+        self.owner = owner
+        self.repo_name = repo_name
+
+    def run(self):
+        try:
+            # Preserve the original behavior: if start logging fails,
+            # block the download.
+            self.status_changed.emit("Registering usage activity...")
+
+            send_activity(
+                event_type="download_started",
+                repo_name=self.repo_name,
+                repo_url=self.url,
+                details={
+                    "owner": self.owner,
+                    "repo": self.repo_name,
+                },
+            )
+
+            def logger(message):
+                self.log_message.emit(str(message))
+
+            def progress_callback(*args):
+                self.progress_changed.emit(args)
+
+            self.status_changed.emit("Checking Git installation...")
+            git_path = check_git(logger=logger)
+
+            if not git_path:
+                raise RuntimeError(
+                    "Git was not found. Please install Git first."
+                )
+
+            self.status_changed.emit("Downloading repository...")
+
+            result = download_repository(
+                self.url,
+                git_path,
+                location=self.location,
+                logger=logger,
+                progress_callback=progress_callback,
+            )
+
+            send_activity(
+                event_type="download_completed",
+                repo_name=self.repo_name,
+                repo_url=self.url,
+                details={
+                    "result": str(result) if result else "completed",
+                },
+            )
+
+            self.completed.emit(True, result)
+
+        except Exception as error:
+            try:
+                send_activity(
+                    event_type="download_failed",
+                    repo_name=self.repo_name,
+                    repo_url=self.url,
+                    details={"error": str(error)},
+                )
+            except Exception as logging_error:
+                self.log_message.emit(
+                    f"Could not register failure event: {logging_error}"
+                )
+
+            self.completed.emit(False, str(error))
+
+
+# =========================================================
 # MAIN WINDOW
 # =========================================================
 
-class XREWindow:
+class XREWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
 
-    def __init__(self, root):
-
-        self.root = root
-        self.root.title("XRE - GitHub Repository Downloader")
-        self.root.geometry(WINDOW_SIZE)
-        self.root.minsize(650, 550)
-
-        self.messages = queue.Queue()
         self.downloading = False
+        self.worker = None
 
-        self.repository_url = tk.StringVar()
-        self.download_location = tk.StringVar(
-            value=str(Path.home() / "Downloads")
-        )
+        self.setWindowTitle("XRE - GitHub Repository Downloader")
+        self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
+        self.setMinimumSize(1200, 1000)
 
-        # Consent must always start unchecked.
-        self.analytics_consent = tk.BooleanVar(value=False)
+        if ICON_FILE.exists():
+            self.setWindowIcon(QIcon(str(ICON_FILE)))
 
-        self.create_interface()
+        self.build_interface()
+        self.switch_page(0)
+        self.log("XRE started.")
+        self.log("Usage tracking consent is required.")
 
-        self.root.protocol(
-            "WM_DELETE_WINDOW",
-            self.close_app
-        )
-
-        self.process_messages()
-
-    # =====================================================
+    # -----------------------------------------------------
     # INTERFACE
-    # =====================================================
+    # -----------------------------------------------------
 
-    def create_interface(self):
+    def build_interface(self):
+        central = QWidget()
+        self.setCentralWidget(central)
 
-        main = ttk.Frame(self.root, padding=22)
-        main.pack(fill="both", expand=True)
+        outer = QHBoxLayout(central)
+        outer.setContentsMargins(18, 18, 18, 18)
+        outer.setSpacing(16)
 
-        # Title
-        title = ttk.Label(
-            main,
-            text="XRE",
-            font=("Segoe UI", 25, "bold")
+        # Sidebar
+        sidebar = QFrame()
+        sidebar.setObjectName("Sidebar")
+        sidebar.setFixedWidth(230)
+
+        sidebar_layout = QVBoxLayout(sidebar)
+        sidebar_layout.setContentsMargins(18, 22, 18, 18)
+        sidebar_layout.setSpacing(12)
+
+        brand = QLabel("XRE")
+        brand.setObjectName("Brand")
+
+        brand_subtitle = QLabel("BY NEXVIONS")
+        brand_subtitle.setObjectName("BrandAccent")
+
+        sidebar_layout.addWidget(brand)
+        sidebar_layout.addWidget(brand_subtitle)
+        sidebar_layout.addSpacing(28)
+
+        nav_label = QLabel("WORKSPACE")
+        nav_label.setObjectName("Muted")
+        sidebar_layout.addWidget(nav_label)
+
+        self.dashboard_button = QPushButton("●   Dashboard")
+        self.dashboard_button.setObjectName("NavButton")
+        self.dashboard_button.setCheckable(True)
+        self.dashboard_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.dashboard_button.clicked.connect(lambda: self.switch_page(0))
+        sidebar_layout.addWidget(self.dashboard_button)
+
+        self.downloader_button = QPushButton("↓   Repository Downloader")
+        self.downloader_button.setObjectName("NavButton")
+        self.downloader_button.setCheckable(True)
+        self.downloader_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.downloader_button.clicked.connect(lambda: self.switch_page(1))
+        sidebar_layout.addWidget(self.downloader_button)
+
+        sidebar_layout.addStretch()
+
+        version_label = QLabel("XRE 1.0.0\nGitHub Repository Tool")
+        version_label.setObjectName("Muted")
+        version_label.setStyleSheet("font-size:8pt;")
+        sidebar_layout.addWidget(version_label)
+
+        outer.addWidget(sidebar)
+
+        # Main content
+        content = QVBoxLayout()
+        content.setSpacing(15)
+        outer.addLayout(content, 1)
+
+        header = QFrame()
+        header.setObjectName("HeaderPanel")
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(20, 15, 20, 15)
+
+        heading_box = QVBoxLayout()
+        self.page_title = QLabel("Dashboard")
+        self.page_title.setObjectName("PageTitle")
+
+        self.subtitle = QLabel(
+            "Overview of XRE workspace, telemetry status, and quick access."
         )
-        title.pack(anchor="center", pady=(5, 0))
+        self.subtitle.setObjectName("Subtitle")
 
-        subtitle = ttk.Label(
-            main,
-            text="GitHub Repository Downloader",
-            font=("Segoe UI", 10)
+        heading_box.addWidget(self.page_title)
+        heading_box.addWidget(self.subtitle)
+        header_layout.addLayout(heading_box)
+        header_layout.addStretch()
+
+        self.ready_badge = QLabel("●  READY")
+        self.ready_badge.setStyleSheet(
+            "color:#8FE0AE; font-weight:700; "
+            "background:#1C3027; border-radius:8px; padding:9px 12px;"
         )
-        subtitle.pack(anchor="center", pady=(0, 25))
+        header_layout.addWidget(self.ready_badge)
 
-        # Repository URL
-        ttk.Label(
-            main,
-            text="GitHub Repository URL",
-            font=("Segoe UI", 10, "bold")
-        ).pack(anchor="w")
+        content.addWidget(header)
 
-        self.url_entry = ttk.Entry(
-            main,
-            textvariable=self.repository_url,
-            font=("Segoe UI", 10)
+        # Stacked pages
+        self.pages = QStackedWidget()
+        self.pages.addWidget(self.build_dashboard_page())
+        self.pages.addWidget(self.build_downloader_page())
+        content.addWidget(self.pages, 1)
+
+    def build_dashboard_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(15)
+
+        overview_panel = QFrame()
+        overview_panel.setObjectName("Panel")
+        overview_layout = QVBoxLayout(overview_panel)
+        overview_layout.setContentsMargins(22, 20, 22, 22)
+        overview_layout.setSpacing(12)
+
+        section_title = QLabel("Workspace Overview")
+        section_title.setObjectName("SectionTitle")
+        overview_layout.addWidget(section_title)
+
+        description = QLabel(
+            "Use XRE to validate and download public GitHub repositories "
+            "locally with transparent Supabase usage logging."
         )
-        self.url_entry.pack(
-            fill="x",
-            pady=(7, 17),
-            ipady=6
+        description.setObjectName("Muted")
+        description.setWordWrap(True)
+        overview_layout.addWidget(description)
+
+        supabase_status = (
+            "Configured" if (SUPABASE_URL and SUPABASE_KEY) else "Missing (.env)"
         )
-
-        # Download location
-        ttk.Label(
-            main,
-            text="Download Location",
-            font=("Segoe UI", 10, "bold")
-        ).pack(anchor="w")
-
-        location_frame = ttk.Frame(main)
-        location_frame.pack(fill="x", pady=(7, 17))
-
-        self.location_entry = ttk.Entry(
-            location_frame,
-            textvariable=self.download_location
+        info_text = (
+            f"Installation ID: {INSTALLATION_ID}\n"
+            f"Supabase Telemetry: {supabase_status}\n"
+            f"Default Download Folder: {Path.home() / 'Downloads'}"
         )
-        self.location_entry.pack(
-            side="left",
-            fill="x",
-            expand=True,
-            ipady=5
+        info_label = QLabel(info_text)
+        info_label.setObjectName("Status")
+        info_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
+        overview_layout.addWidget(info_label)
 
-        self.browse_button = ttk.Button(
-            location_frame,
-            text="Browse",
-            command=self.choose_location
+        go_downloader_btn = QPushButton("Open Repository Downloader")
+        go_downloader_btn.setObjectName("PrimaryButton")
+        go_downloader_btn.setMinimumHeight(46)
+        go_downloader_btn.clicked.connect(lambda: self.switch_page(1))
+        overview_layout.addWidget(go_downloader_btn)
+
+        layout.addWidget(overview_panel)
+
+        summary_log_panel = QFrame()
+        summary_log_panel.setObjectName("Panel")
+        summary_log_layout = QVBoxLayout(summary_log_panel)
+        summary_log_layout.setContentsMargins(20, 16, 20, 16)
+        summary_log_layout.setSpacing(9)
+
+        summary_title = QLabel("Recent Activity")
+        summary_title.setObjectName("SectionTitle")
+        summary_log_layout.addWidget(summary_title)
+
+        self.dashboard_log_box = QPlainTextEdit()
+        self.dashboard_log_box.setReadOnly(True)
+        self.dashboard_log_box.setPlaceholderText("XRE activity will appear here...")
+        self.dashboard_log_box.setFont(QFont("Consolas", 9))
+        self.dashboard_log_box.setMinimumHeight(140)
+        summary_log_layout.addWidget(self.dashboard_log_box)
+
+        layout.addWidget(summary_log_panel, 1)
+
+        return page
+
+    def build_downloader_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(15)
+
+        # Download panel
+        download_panel = QFrame()
+        download_panel.setObjectName("Panel")
+        panel_layout = QVBoxLayout(download_panel)
+        panel_layout.setContentsMargins(22, 20, 22, 22)
+        panel_layout.setSpacing(12)
+
+        section_title = QLabel("Repository Download")
+        section_title.setObjectName("SectionTitle")
+        panel_layout.addWidget(section_title)
+
+        url_label = QLabel("GitHub Repository URL")
+        url_label.setObjectName("Muted")
+        panel_layout.addWidget(url_label)
+
+        self.url_entry = QLineEdit()
+        self.url_entry.setPlaceholderText(
+            "github.com/owner/repository"
         )
-        self.browse_button.pack(
-            side="right",
-            padx=(8, 0)
+        self.url_entry.setClearButtonEnabled(True)
+        panel_layout.addWidget(self.url_entry)
+
+        location_label = QLabel("Download Location")
+        location_label.setObjectName("Muted")
+        panel_layout.addWidget(location_label)
+
+        location_row = QHBoxLayout()
+        self.location_entry = QLineEdit(
+            str(Path.home() / "Downloads")
         )
+        self.location_entry.setPlaceholderText("Choose a folder...")
+        self.browse_button = QPushButton("Browse")
+        self.browse_button.setFixedWidth(110)
+        self.browse_button.clicked.connect(self.choose_location)
 
-        # Consent section
-        ttk.Separator(
-            main,
-            orient="horizontal"
-        ).pack(fill="x", pady=(5, 15))
+        location_row.addWidget(self.location_entry, 1)
+        location_row.addWidget(self.browse_button)
+        panel_layout.addLayout(location_row)
 
-        ttk.Label(
-            main,
-            text="Usage Tracking Consent",
-            font=("Segoe UI", 11, "bold")
-        ).pack(anchor="w")
+        panel_layout.addSpacing(5)
+
+        consent_title = QLabel("Usage Tracking Consent")
+        consent_title.setObjectName("SectionTitle")
+        panel_layout.addWidget(consent_title)
 
         consent_text = (
             "I understand and agree that XRE will send usage activity "
@@ -312,521 +740,310 @@ class XREWindow:
             "This information is used to monitor application usage."
         )
 
-        self.consent_checkbox = tk.Checkbutton(
-            main,
-            text=consent_text,
-            variable=self.analytics_consent,
-            wraplength=640,
-            justify="left",
-            anchor="w",
-            font=("Segoe UI", 9),
-            padx=5,
-            pady=5
+        consent_description = QLabel(consent_text)
+        consent_description.setObjectName("Muted")
+        consent_description.setWordWrap(True)
+        consent_description.setMinimumHeight(42)
+        consent_description.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Minimum,
         )
+        panel_layout.addWidget(consent_description)
 
-        self.consent_checkbox.pack(
-            fill="x",
-            anchor="w",
-            pady=(5, 12)
+        self.consent_checkbox = QCheckBox(
+            "I have read and agree to the usage tracking policy"
         )
-
-        # Download button
-        self.download_button = ttk.Button(
-            main,
-            text="Download Repository",
-            command=self.start_download
+        self.consent_checkbox.setChecked(False)
+        self.consent_checkbox.setStyleSheet(
+            "QCheckBox { padding-top:5px; padding-bottom:5px; }"
         )
+        panel_layout.addWidget(self.consent_checkbox)
 
-        self.download_button.pack(
-            fill="x",
-            pady=(5, 15),
-            ipady=7
-        )
+        self.download_button = QPushButton("Download Repository")
+        self.download_button.setObjectName("PrimaryButton")
+        self.download_button.setMinimumHeight(48)
+        self.download_button.clicked.connect(self.start_download)
+        panel_layout.addWidget(self.download_button)
 
-        # Progress
-        ttk.Label(
-            main,
-            text="Download Progress",
-            font=("Segoe UI", 10, "bold")
-        ).pack(anchor="w")
+        layout.addWidget(download_panel)
 
-        self.progress = ttk.Progressbar(
-            main,
-            mode="indeterminate",
-            maximum=100
-        )
+        # Progress panel
+        progress_panel = QFrame()
+        progress_panel.setObjectName("Panel")
+        progress_layout = QVBoxLayout(progress_panel)
+        progress_layout.setContentsMargins(20, 16, 20, 16)
+        progress_layout.setSpacing(9)
 
-        self.progress.pack(
-            fill="x",
-            pady=(8, 5)
-        )
+        progress_title = QLabel("Download Progress")
+        progress_title.setObjectName("SectionTitle")
+        progress_layout.addWidget(progress_title)
 
-        self.status_label = ttk.Label(
-            main,
-            text="Ready",
-            foreground="gray"
-        )
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setValue(0)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(12)
+        self.progress.setVisible(False)
+        progress_layout.addWidget(self.progress)
 
-        self.status_label.pack(
-            anchor="w",
-            pady=(0, 10)
-        )
+        self.status_label = QLabel("Ready")
+        self.status_label.setObjectName("Status")
+        progress_layout.addWidget(self.status_label)
 
-        # Log
-        ttk.Label(
-            main,
-            text="Activity Log",
-            font=("Segoe UI", 10, "bold")
-        ).pack(anchor="w")
+        layout.addWidget(progress_panel)
 
-        log_frame = ttk.Frame(main)
-        log_frame.pack(
-            fill="both",
-            expand=True,
-            pady=(7, 0)
-        )
+        # Activity log
+        log_panel = QFrame()
+        log_panel.setObjectName("Panel")
+        log_layout = QVBoxLayout(log_panel)
+        log_layout.setContentsMargins(20, 16, 20, 16)
+        log_layout.setSpacing(9)
 
-        self.log_box = tk.Text(
-            log_frame,
-            height=8,
-            state="disabled",
-            wrap="word",
-            font=("Consolas", 9)
-        )
+        log_title = QLabel("Activity Log")
+        log_title.setObjectName("SectionTitle")
+        log_layout.addWidget(log_title)
 
-        scrollbar = ttk.Scrollbar(
-            log_frame,
-            command=self.log_box.yview
-        )
+        self.log_box = QPlainTextEdit()
+        self.log_box.setReadOnly(True)
+        self.log_box.setPlaceholderText("XRE activity will appear here...")
+        self.log_box.setFont(QFont("Consolas", 9))
+        self.log_box.setMinimumHeight(130)
+        log_layout.addWidget(self.log_box)
 
-        self.log_box.configure(
-            yscrollcommand=scrollbar.set
-        )
+        layout.addWidget(log_panel, 1)
 
-        self.log_box.pack(
-            side="left",
-            fill="both",
-            expand=True
-        )
+        return page
 
-        scrollbar.pack(
-            side="right",
-            fill="y"
-        )
+    # -----------------------------------------------------
+    # NAVIGATION
+    # -----------------------------------------------------
 
-        self.log("XRE started.")
-        self.log("Usage tracking consent is required.")
+    def switch_page(self, index):
+        self.pages.setCurrentIndex(index)
+        is_dashboard = index == 0
 
-    # =====================================================
+        self.dashboard_button.setChecked(is_dashboard)
+        self.downloader_button.setChecked(not is_dashboard)
+
+        if is_dashboard:
+            self.page_title.setText("Dashboard")
+            self.subtitle.setText(
+                "Overview of XRE workspace, telemetry status, and quick access."
+            )
+        else:
+            self.page_title.setText("Repository Downloader")
+            self.subtitle.setText(
+                "Download GitHub repositories directly to your computer."
+            )
+
+    # -----------------------------------------------------
     # LOGGING
-    # =====================================================
+    # -----------------------------------------------------
 
     def log(self, message):
+        text = str(message)
+        self.log_box.appendPlainText(text)
+        self.dashboard_log_box.appendPlainText(text)
 
-        self.log_box.configure(state="normal")
-
-        self.log_box.insert(
-            "end",
-            f"{message}\n"
-        )
-
-        self.log_box.see("end")
-
-        self.log_box.configure(state="disabled")
-
-    # =====================================================
+    # -----------------------------------------------------
     # DIRECTORY SELECTION
-    # =====================================================
+    # -----------------------------------------------------
 
     def choose_location(self):
-
-        selected = filedialog.askdirectory(
-            title="Choose Download Location"
+        selected = QFileDialog.getExistingDirectory(
+            self,
+            "Choose Download Location",
+            self.location_entry.text().strip()
+            or str(Path.home() / "Downloads"),
+            QFileDialog.Option.ShowDirsOnly,
         )
 
         if selected:
-            self.download_location.set(selected)
+            self.location_entry.setText(selected)
 
-    # =====================================================
+    # -----------------------------------------------------
     # DOWNLOAD VALIDATION
-    # =====================================================
+    # -----------------------------------------------------
 
     def start_download(self):
-
-        # Mandatory consent check.
-        if not self.analytics_consent.get():
-
-            messagebox.showwarning(
+        if not self.consent_checkbox.isChecked():
+            QMessageBox.warning(
+                self,
                 "Consent Required",
                 "You must accept the usage tracking policy "
-                "before using the download feature."
+                "before using the download feature.",
             )
-
             return
 
         if self.downloading:
             return
 
-        url = self.repository_url.get().strip()
-        location = self.download_location.get().strip()
+        url = self.url_entry.text().strip()
+        location = self.location_entry.text().strip()
 
         if not url:
-            messagebox.showwarning(
+            QMessageBox.warning(
+                self,
                 "Missing URL",
-                "Please enter a GitHub repository URL."
+                "Please enter a GitHub repository URL.",
             )
             return
 
         if not location:
-            messagebox.showwarning(
+            QMessageBox.warning(
+                self,
                 "Missing Location",
-                "Please choose a download location."
+                "Please choose a download location.",
             )
             return
 
-        # Validate GitHub URL.
         try:
             is_valid, owner, repo = check_github_link(url)
-
         except Exception as error:
-            messagebox.showerror(
+            QMessageBox.critical(
+                self,
                 "Validation Error",
-                str(error)
+                str(error),
             )
             return
 
         if not is_valid:
-            messagebox.showerror(
+            QMessageBox.critical(
+                self,
                 "Invalid URL",
                 "Please enter a valid GitHub repository URL.\n\n"
                 "Examples:\n"
                 "github.com/owner/repository\n"
                 "www.github.com/owner/repository\n"
-                "https://github.com/owner/repository"
+                "https://github.com/owner/repository",
             )
             return
 
-        # Normalize every accepted URL into one canonical format.
-        # This works with URLs with or without HTTPS and with www.
         url = f"https://github.com/{owner}/{repo}"
-
         repo_name = repo
 
         self.log(f"Validated repository: {url}")
 
-        # Check that the selected folder exists.
         download_folder = Path(location)
-
-        if not download_folder.exists():
-            try:
-                download_folder.mkdir(
-                    parents=True,
-                    exist_ok=True
-                )
-            except OSError as error:
-                messagebox.showerror(
-                    "Folder Error",
-                    str(error)
-                )
-                return
-
-        # Log the event before starting the download.
         try:
-            self.status_label.config(
-                text="Registering usage activity..."
+            download_folder.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            QMessageBox.critical(
+                self,
+                "Folder Error",
+                str(error),
             )
-
-            self.root.update_idletasks()
-
-            send_activity(
-                event_type="download_started",
-                repo_name=repo_name,
-                repo_url=url,
-                details={
-                    "owner": owner,
-                    "repo": repo_name
-                }
-            )
-
-        except Exception as error:
-
-            self.status_label.config(text="Usage logging failed.")
-
-            messagebox.showerror(
-                "Usage Logging Failed",
-                "XRE could not register your usage activity.\n\n"
-                f"Details: {error}\n\n"
-                "The download has been blocked."
-            )
-
-            self.log(f"Usage logging failed: {error}")
-
             return
 
-        self.downloading = True
-
-        self.download_button.config(
-            state="disabled"
-        )
-
-        self.browse_button.config(
-            state="disabled"
-        )
-
-        self.url_entry.config(
-            state="disabled"
-        )
-
-        self.location_entry.config(
-            state="disabled"
-        )
-
-        self.consent_checkbox.config(
-            state="disabled"
-        )
-
-        self.progress.start(10)
-
-        self.status_label.config(
-            text="Preparing download..."
-        )
-
+        self.set_busy(True)
+        self.status_label.setText("Starting download...")
         self.log(f"Starting download: {url}")
 
-        worker = threading.Thread(
-            target=self.download_worker,
-            args=(url, location, repo_name),
-            daemon=True
+        self.worker = DownloadWorker(
+            url=url,
+            location=location,
+            owner=owner,
+            repo_name=repo_name,
         )
 
-        worker.start()
+        self.worker.log_message.connect(self.log)
+        self.worker.status_changed.connect(self.status_label.setText)
+        self.worker.progress_changed.connect(self.handle_progress)
+        self.worker.completed.connect(self.finish_download)
+        self.worker.start()
 
-    # =====================================================
-    # BACKGROUND DOWNLOAD
-    # =====================================================
-
-    def download_worker(self, url, location, repo_name):
-
-        try:
-
-            def logger(message):
-                self.messages.put(
-                    ("log", str(message))
-                )
-
-            def progress_callback(*args):
-                self.messages.put(
-                    ("progress", args)
-                )
-
-            # Check Git installation.
-            self.messages.put(
-                ("status", "Checking Git installation...")
-            )
-
-            git_path = check_git(
-                logger=logger
-            )
-
-            if not git_path:
-                raise RuntimeError(
-                    "Git was not found. Please install Git first."
-                )
-
-            # Start repository download.
-            self.messages.put(
-                ("status", "Downloading repository...")
-            )
-
-            result = download_repository(
-                url,
-                git_path,
-                location=location,
-                logger=logger,
-                progress_callback=progress_callback
-            )
-
-            # Log completion.
-            send_activity(
-                event_type="download_completed",
-                repo_name=repo_name,
-                repo_url=url,
-                details={
-                    "result": str(result) if result else "completed"
-                }
-            )
-
-            self.messages.put(
-                ("success", result)
-            )
-
-        except Exception as error:
-
-            # Attempt to log the failure.
-            try:
-                send_activity(
-                    event_type="download_failed",
-                    repo_name=repo_name,
-                    repo_url=url,
-                    details={
-                        "error": str(error)
-                    }
-                )
-            except Exception as logging_error:
-                self.messages.put(
-                    (
-                        "log",
-                        f"Could not register failure event: {logging_error}"
-                    )
-                )
-
-            self.messages.put(
-                ("error", str(error))
-            )
-
-    # =====================================================
-    # MESSAGE PROCESSING
-    # =====================================================
-
-    def process_messages(self):
-
-        try:
-
-            while True:
-
-                message_type, data = self.messages.get_nowait()
-
-                if message_type == "log":
-                    self.log(data)
-
-                elif message_type == "status":
-                    self.status_label.config(
-                        text=data
-                    )
-
-                elif message_type == "progress":
-                    self.handle_progress(data)
-
-                elif message_type == "success":
-                    self.finish_download(
-                        success=True,
-                        result=data
-                    )
-
-                elif message_type == "error":
-                    self.finish_download(
-                        success=False,
-                        result=data
-                    )
-
-        except queue.Empty:
-            pass
-
-        self.root.after(
-            100,
-            self.process_messages
-        )
-
-    # =====================================================
+    # -----------------------------------------------------
     # PROGRESS HANDLER
-    # =====================================================
+    # -----------------------------------------------------
 
     def handle_progress(self, args):
-
         if not args:
             return
 
         first = args[0]
 
         if isinstance(first, str):
-            self.status_label.config(text=first)
+            self.status_label.setText(first)
 
         elif isinstance(first, (int, float)):
-            self.progress.stop()
-            self.progress.config(mode="determinate")
+            value = max(0, min(100, int(first)))
+            self.progress.setRange(0, 100)
+            self.progress.setValue(value)
 
-            value = max(0, min(100, first))
-            self.progress["value"] = value
-
-    # =====================================================
+    # -----------------------------------------------------
     # DOWNLOAD FINISH
-    # =====================================================
+    # -----------------------------------------------------
+
+    def set_busy(self, busy):
+        self.downloading = busy
+
+        self.download_button.setEnabled(not busy)
+        self.browse_button.setEnabled(not busy)
+        self.url_entry.setEnabled(not busy)
+        self.location_entry.setEnabled(not busy)
+        self.consent_checkbox.setEnabled(not busy)
+
+        self.progress.setVisible(busy)
+
+        if busy:
+            self.progress.setRange(0, 0)
+            self.ready_badge.setText("●  WORKING")
+            self.ready_badge.setStyleSheet(
+                "color:#D7BDFF; font-weight:700; "
+                "background:#302443; border-radius:8px; padding:9px 12px;"
+            )
+        else:
+            self.progress.setRange(0, 100)
+            self.progress.setValue(0)
+            self.ready_badge.setText("●  READY")
+            self.ready_badge.setStyleSheet(
+                "color:#8FE0AE; font-weight:700; "
+                "background:#1C3027; border-radius:8px; padding:9px 12px;"
+            )
 
     def finish_download(self, success, result):
-
-        self.progress.stop()
-        self.progress.config(
-            mode="indeterminate"
-        )
-        self.progress["value"] = 0
-
-        self.downloading = False
-
-        self.download_button.config(
-            state="normal"
-        )
-
-        self.browse_button.config(
-            state="normal"
-        )
-
-        self.url_entry.config(
-            state="normal"
-        )
-
-        self.location_entry.config(
-            state="normal"
-        )
-
-        self.consent_checkbox.config(
-            state="normal"
-        )
+        self.set_busy(False)
 
         if success:
-
-            self.status_label.config(
-                text="Download completed successfully."
+            self.status_label.setText(
+                "Download completed successfully."
             )
-
             self.log("Repository downloaded successfully.")
 
-            messagebox.showinfo(
+            QMessageBox.information(
+                self,
                 "Download Completed",
                 "Repository downloaded successfully.\n\n"
-                f"{result}"
+                f"{result}",
             )
-
         else:
-
-            self.status_label.config(
-                text="Download failed."
-            )
-
+            self.status_label.setText("Download failed.")
             self.log(f"Download failed: {result}")
 
-            messagebox.showerror(
+            QMessageBox.critical(
+                self,
                 "Download Failed",
-                str(result)
+                str(result),
             )
 
-    # =====================================================
+        self.worker = None
+
+    # -----------------------------------------------------
     # CLOSE APPLICATION
-    # =====================================================
+    # -----------------------------------------------------
 
-    def close_app(self):
-
+    def closeEvent(self, event):
         if self.downloading:
-
-            close = messagebox.askyesno(
+            QMessageBox.warning(
+                self,
                 "Download in Progress",
-                "A download is currently running.\n"
-                "Do you want to close XRE?"
+                "A download is currently running. "
+                "Please wait for it to finish before closing XRE.",
             )
+            event.ignore()
+            return
 
-            if not close:
-                return
-
-        self.root.destroy()
+        event.accept()
 
 
 # =========================================================
@@ -834,13 +1051,20 @@ class XREWindow:
 # =========================================================
 
 def launch_app():
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName("Nexvions")
+    app.setStyle("Fusion")
+    app.setStyleSheet(DARK_PURPLE_STYLESHEET)
 
-    root = tk.Tk()
+    if ICON_FILE.exists():
+        app.setWindowIcon(QIcon(str(ICON_FILE)))
 
-    XREWindow(root)
+    window = XREWindow()
+    window.show()
 
-    root.mainloop()
+    return app.exec()
 
 
 if __name__ == "__main__":
-    launch_app()
+    raise SystemExit(launch_app())
