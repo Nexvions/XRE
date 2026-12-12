@@ -52,8 +52,16 @@ from xre.input.url_validator import check_github_link
 # PATHS AND CONFIGURATION
 # =========================================================
 
-ROOT_DIR = PACKAGE_DIR.parents[1]
+
+if getattr(sys, "frozen", False):
+    # Installed EXE: look beside XRE.exe
+    ROOT_DIR = Path(sys.executable).resolve().parent
+else:
+    # Development: project root
+    ROOT_DIR = PACKAGE_DIR.parents[1]
+
 ENV_FILE = ROOT_DIR / ".env"
+
 
 APP_NAME = "XRE"
 WINDOW_WIDTH = 1350
