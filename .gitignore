@@ -9,4 +9,7 @@ server_monitor.py
 .requiremets.txt
 .installer-msi
 installer-msi/
-dist/
+.dist/
+.dist
+.assests
+assests/
