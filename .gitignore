@@ -4,6 +4,7 @@ dist/
 build/
 *.exe
 *.dll
+.installer-msi
 
 # Environment secrets
 .env
