@@ -1,6 +1,0 @@
-﻿
-<Project Sdk="WixToolset.Sdk/7.0.1">
-  <PropertyGroup>
-    <AcceptEula>wix7</AcceptEula>
-  </PropertyGroup>
-</Project>
